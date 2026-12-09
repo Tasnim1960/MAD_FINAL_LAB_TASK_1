@@ -11,7 +11,7 @@ app.use(cors()); // allow the app on localhost:8081 to call this server
 let students = [
   {
     id: "1",
-    name: "kalua Rahman",
+    name: "Rakib Rahman",
     studentId: "22-12345-1",
     department: "Computer Science",
     bio: "Passionate about mobile development and building tools that make everyday life easier.",
@@ -99,12 +99,32 @@ let students = [
     skills: ["Kali Linux", "Wireshark", "Python"],
     avatarUrl: "https://i.pravatar.cc/150?img=13",
   },
-  // ... up to id "10"
 ];
 
-// GET /students: return the full list
+// GET /students: return the list; optional ?q= filters by name or department (Feature 3)
 app.get("/students", (req, res) => {
-  res.json(students);
+  const term = String(req.query.q ?? "").trim().toLowerCase();
+
+  const results = term
+    ? students.filter(
+        (s) =>
+          s.name.toLowerCase().includes(term) ||
+          s.department.toLowerCase().includes(term)
+      )
+    : students;
+
+  res.json(results);
+});
+
+// GET /students/:id: return one student, or 404 if not found (Feature 1)
+app.get("/students/:id", (req, res) => {
+  const student = students.find((s) => s.id === req.params.id);
+
+  if (!student) {
+    return res.status(404).json({ error: "Student not found" });
+  }
+
+  res.json(student);
 });
 
 // POST /students: add a new student
@@ -145,6 +165,19 @@ app.delete("/students/:id", (req, res) => {
   }
 
   res.status(204).send();
+});
+
+// PATCH /students/:id: update only the fields that were sent (Feature 2)
+app.patch("/students/:id", (req, res) => {
+  const index = students.findIndex((s) => s.id === req.params.id);
+
+  if (index === -1) {
+    return res.status(404).json({ error: "Student not found" });
+  }
+
+  // merge: existing fields stay, sent fields overwrite; id can't be changed
+  students[index] = { ...students[index], ...req.body, id: students[index].id };
+  res.json(students[index]);
 });
 
 // Start the server

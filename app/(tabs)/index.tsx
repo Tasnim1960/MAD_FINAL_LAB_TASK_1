@@ -12,13 +12,15 @@ import StudentItem from "@/components/student-item";
 import { Student } from "@/data/students";
 import { SafeAreaView } from "react-native-safe-area-context";
 import SearchBar from "@/components/search-bar";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 // NEW: import the StudentDetail component to show student details when selected
 import StudentDetail from "@/components/student-detail";
 // NEW (Week 5): read the student list from the global context
 import { useStudents } from "@/context/students-context";
 // NEW (Week 6): custom debounce hook
 import { useDebounce } from "@/hooks/use-debounce";
+// NEW (Feature 3): shared axios instance, used to call the server search
+import { api } from "@/services/api";
 
 export default function HomeScreen() {
   // State 1: the current search query
@@ -35,11 +37,41 @@ export default function HomeScreen() {
     return () => clearTimeout(timer);
   }, []); // [] — run once on mount only
 
-  // NEW (Week 6): debounce the query. The filter only runs 300ms after typing stops
+  // NEW (Week 6): debounce the query. The request only fires 300ms after typing stops
   const debouncedQuery = useDebounce(query, 300);
 
   // NEW (Week 5): read students directly from the global context
   const { students, isLoading, error } = useStudents();
+
+  // NEW (Feature 3): the list shown on screen now comes from the server,
+  // already filtered by GET /students?q=...
+  const [results, setResults] = useState<Student[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  // NEW (Feature 3): ask the server to filter whenever the debounced query changes.
+  // `students` is a dependency so add / remove / edit also refresh the visible list.
+  useEffect(() => {
+    let cancelled = false;
+
+    api
+      .get<Student[]>("/students", { params: { q: debouncedQuery } })
+      .then(({ data }) => {
+        if (!cancelled) {
+          setResults(data);
+          setSearchError(null);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) {
+          setSearchError("Search failed. Is the server running?");
+        }
+      });
+
+    return () => {
+      cancelled = true; // ignore outdated responses
+    };
+  }, [debouncedQuery, students]);
 
   // NEW: State 2: the currently selected student (null = none selected)
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -55,22 +87,11 @@ export default function HomeScreen() {
   // detail panel closes on its own.
   const selected = students.find((s) => s.id === selectedStudent?.id) ?? null;
 
-  // Derived value: filter students based on query
-  // This is NOT state — it is computed from state.
-  // NEW (Week 6): useMemo. Only recomputes when students or debouncedQuery change.
-  // Tapping a student (setSelectedStudent) does NOT re-run this.
-  const filtered = useMemo(() => {
-    return students.filter((s) => {
-      return (
-        s.name.toLowerCase().includes(debouncedQuery.toLowerCase()) || // check if name matches query OR
-        s.department.toLowerCase().includes(debouncedQuery.toLowerCase()) // check if department matches query
-      );
-    });
-  }, [students, debouncedQuery]);
+  // Feature 3 note: the old client-side `filtered` useMemo is removed.
+  // See "Server-side vs client-side search" in README.md for the trade-offs.
 
-  // NEW (Week 7): show a spinner while AsyncStorage is loading.
+  // Loading state: waiting for the server.
   // This guard sits after every hook, so the hook order never changes.
-  // Loading state: waiting for the server
   if (isLoading) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
@@ -120,8 +141,11 @@ export default function HomeScreen() {
       {/* update the value and onChangeText function in the Search Bar */}
       <SearchBar ref={searchRef} value={query} onChangeText={setQuery} />
 
+      {/* NEW (Feature 3): show a message if the search request fails */}
+      {searchError && <Text style={styles.searchError}>{searchError}</Text>}
+
       <FlatList
-        data={filtered}
+        data={results}
         keyExtractor={(item) => item.id}
         // NEW: update the onPress handler to toggle selection and pass isSelected prop to StudentItem
         // and the isSelected prop is used to conditionally style the selected student item in the list (e.g., highlight it)
@@ -193,6 +217,12 @@ const styles = StyleSheet.create({
   count: {
     fontSize: 12,
     color: "#CCFBF1",
+  },
+  searchError: {
+    color: "#EF4444",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    fontSize: 13,
   },
   empty: {
     padding: 40,
